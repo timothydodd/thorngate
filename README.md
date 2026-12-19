@@ -51,7 +51,7 @@ Internet → Cloudflare → cloudflared (tunnel) → thorngate (this) → your a
 │   └── proxy/            # IP extraction, honeypot check, host routing
 ├── web/                  # React + Vite source for the portal (built into admin/dist)
 ├── deploy/k3s/           # k3s manifests (ConfigMap, PVC, Deployment, Service)
-├── .github/workflows/    # ci.yml (build/vet/test) + release.yml (GHCR image)
+├── .github/workflows/    # ci.yml (build/vet/test) + release.yml (GHCR + Drydock image)
 ├── Dockerfile            # distroless, multi-arch
 └── config.json           # example config
 ```
@@ -495,11 +495,13 @@ go test ./...   # exercises the matchers
 ## CI / release
 
 - **`ci.yml`** runs `go vet`, `go build`, and `go test` on every push/PR.
-- **`release.yml`** builds a multi-arch (amd64 + arm64) image and pushes it to **GHCR** on a `vX.Y.Z` tag (or manual dispatch), stamping the tag in as the version (`-X main.version`, via the Dockerfile's `VERSION` build arg). Image: `ghcr.io/<owner>/<repo>`. Tag and push to publish:
+- **`release.yml`** builds a multi-arch (amd64 + arm64) image and pushes it to **GHCR** on a `vX.Y.Z` tag (or manual dispatch; a push to `main` publishes `:latest`), stamping the tag in as the version (`-X main.version`, via the Dockerfile's `VERSION` build arg). Image: `ghcr.io/<owner>/<repo>`. Tag and push to publish:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+- **Drydock:** `release.yml` ends with a `drydock` job on the self-hosted `drydock` runner in the home k3s cluster. It copies the image to `registry.dodd.rocks/thorngate` (`:latest` from `main`, `:<version>` from a tag) and publishes each tag as a release at `https://registry.dodd.rocks/p/thorngate`, with the GitHub release body as notes (else the annotated tag message, else the commit list).
 
 ## Deploy to k3s
 

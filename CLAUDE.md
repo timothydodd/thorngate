@@ -18,7 +18,7 @@ go vet ./...                            # vet (part of CI)
 ./thorngate -version                    # build version (stamped via -ldflags "-X main.version=vX.Y.Z")
 ```
 
-CI (`.github/workflows/ci.yml`) runs `go vet`, `go build`, and `go test` over `./...` on every push/PR. `release.yml` builds a multi-arch GHCR image on a `vX.Y.Z` tag. Tests are table-driven and live alongside each package (`*_test.go`); most logic is unit-tested without a live server, so prefer adding to those rather than spinning up the proxy.
+CI (`.github/workflows/ci.yml`) runs `go vet`, `go build`, and `go test` over `./...` on every push/PR. `release.yml` builds a multi-arch GHCR image on a `vX.Y.Z` tag (and `:latest` on pushes to `main`), then its `drydock` job (self-hosted runner) copies it to Drydock and publishes the tag as a Drydock release. Tests are table-driven and live alongside each package (`*_test.go`); most logic is unit-tested without a live server, so prefer adding to those rather than spinning up the proxy.
 
 Note: the user develops on Windows and runs Docker/release builds there — don't assume a failed container build is a code problem.
 

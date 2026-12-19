@@ -1,9 +1,14 @@
 name: release
 
 # Build and publish the container image to GitHub Container Registry (GHCR).
-# Triggers on semver tags (v1.2.3) and can be run manually.
+# Triggers on semver tags (v1.2.3) and pushes to main (as :latest), and can be
+# run manually. The `drydock` job (self-hosted runner in the home k3s cluster)
+# then copies the image into Drydock (registry.dodd.rocks) as thorngate:latest
+# (main) or thorngate:<version> (tag), and publishes each tag as a Drydock release.
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -18,6 +23,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -46,6 +53,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -57,3 +65,45 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  drydock:
+    needs: build-and-push
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: drydock
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Copy image to Drydock
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build-and-push.outputs.digest }}
+        run: |
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then tag=${GITHUB_REF_NAME#v}; else tag=latest; fi
+          drydock-copy-image "$IMAGE" thorngate "$tag"
+
+      - uses: actions/checkout@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          fetch-depth: 0
+
+      - name: Publish release to Drydock
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Notes: the GitHub release body, else the annotated tag message, else the commits since the previous tag.
+          tag=$GITHUB_REF_NAME notes=$RUNNER_TEMP/notes.md
+          has() { grep -qs '[^[:space:]]' "$notes"; }
+          git fetch --force origin "refs/tags/$tag:refs/tags/$tag"
+          gh release view "$tag" --json body -q .body > "$notes" 2>/dev/null || true
+          if ! has && [ "$(git cat-file -t "refs/tags/$tag")" = tag ]; then
+            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$tag" > "$notes"
+          fi
+          if ! has; then
+            prev=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
+            git log --pretty='- %s' "${prev:+$prev..}$tag" > "$notes"
+          fi
+          pre=(); [[ $tag == *-* ]] && pre=(--prerelease)
+          drydock-release thorngate "$tag" --notes-file "$notes" "${pre[@]}"
