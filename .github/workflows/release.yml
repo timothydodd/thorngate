@@ -82,7 +82,7 @@ jobs:
           if [[ $GITHUB_REF == refs/tags/v* ]]; then tag=${GITHUB_REF_NAME#v}; else tag=latest; fi
           drydock-copy-image "$IMAGE" thorngate "$tag"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           fetch-depth: 0
